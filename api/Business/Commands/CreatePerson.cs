@@ -1,6 +1,6 @@
-﻿using MediatR;
+﻿using Dapper;
+using MediatR;
 using MediatR.Pipeline;
-using Microsoft.EntityFrameworkCore;
 using StargateAPI.Business.Data;
 using StargateAPI.Controllers;
 
@@ -20,12 +20,11 @@ namespace StargateAPI.Business.Commands
         }
         public async Task Process(CreatePerson request, CancellationToken cancellationToken)
         {
-            // Switched to FirstOrDefaultAsync to support asynchronous execution and cancellation.
-            // This allows the thread to be released during the database call, improving scalability.
-            // MediatR awaits this task, so the pipeline behavior remains correct.
-            var person = await _context.People.AsNoTracking().FirstOrDefaultAsync(z => z.Name == request.Name, cancellationToken);
+            var query = "SELECT 1 FROM [Person] WHERE Name = @Name";
+            var command = new CommandDefinition(query, new { request.Name }, cancellationToken: cancellationToken);
+            var exists = await _context.Connection.ExecuteScalarAsync<bool>(command);
 
-            if (person is not null) throw new BadHttpRequestException("Bad Request");
+            if (exists) throw new BadHttpRequestException("Bad Request");
         }
     }
 
@@ -39,18 +38,13 @@ namespace StargateAPI.Business.Commands
         }
         public async Task<CreatePersonResult> Handle(CreatePerson request, CancellationToken cancellationToken)
         {
-            var newPerson = new Person()
-            {
-                Name = request.Name
-            };
-
-            await _context.People.AddAsync(newPerson, cancellationToken);
-
-            await _context.SaveChangesAsync(cancellationToken);
+            var query = "INSERT INTO [Person] (Name) VALUES (@Name); SELECT last_insert_rowid();";
+            var command = new CommandDefinition(query, new { request.Name }, cancellationToken: cancellationToken);
+            var id = await _context.Connection.ExecuteScalarAsync<int>(command);
 
             return new CreatePersonResult()
             {
-                Id = newPerson.Id
+                Id = id
             };
         }
     }

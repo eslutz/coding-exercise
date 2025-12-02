@@ -5,13 +5,15 @@ namespace StargateAPI.Business.Data
 {
     public class StargateContext : DbContext
     {
-        public IDbConnection Connection => Database.GetDbConnection();
-        public DbSet<Person> People { get; set; }
-        public DbSet<AstronautDetail> AstronautDetails { get; set; }
-        public DbSet<AstronautDuty> AstronautDuties { get; set; }
+        public virtual IDbConnection Connection => Database.GetDbConnection();
+
+        // Virtual keyword is required for Moq to override these properties in unit tests
+        public virtual DbSet<Person> People { get; set; }
+        public virtual DbSet<AstronautDetail> AstronautDetails { get; set; }
+        public virtual DbSet<AstronautDuty> AstronautDuties { get; set; }
 
         // DbSet for ProcessLog entity, used to store API operation logs and exceptions.
-        public DbSet<ProcessLog> ProcessLogs { get; set; }
+        public virtual DbSet<ProcessLog> ProcessLogs { get; set; }
 
         public StargateContext(DbContextOptions<StargateContext> options)
         : base(options)
@@ -22,7 +24,7 @@ namespace StargateAPI.Business.Data
         {
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(StargateContext).Assembly);
 
-            //SeedData(modelBuilder);
+            // SeedData(modelBuilder);
 
             base.OnModelCreating(modelBuilder);
         }

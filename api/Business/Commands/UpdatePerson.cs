@@ -1,3 +1,4 @@
+using Dapper;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StargateAPI.Business.Data;
@@ -24,7 +25,9 @@ namespace StargateAPI.Business.Commands
 
         public async Task<UpdatePersonResult> Handle(UpdatePerson request, CancellationToken cancellationToken)
         {
-            var person = await _context.People.FirstOrDefaultAsync(z => z.Name == request.CurrentName, cancellationToken: cancellationToken);
+            var queryPerson = "SELECT * FROM [Person] WHERE Name = @CurrentName";
+            var commandPerson = new CommandDefinition(queryPerson, new { request.CurrentName }, cancellationToken: cancellationToken);
+            var person = await _context.Connection.QueryFirstOrDefaultAsync<Person>(commandPerson);
 
             if (person is null)
             {
@@ -36,8 +39,11 @@ namespace StargateAPI.Business.Commands
                 };
             }
 
-            var existingPersonWithNewName = await _context.People.FirstOrDefaultAsync(z => z.Name == request.NewName, cancellationToken: cancellationToken);
-            if (existingPersonWithNewName is not null)
+            var queryExisting = "SELECT 1 FROM [Person] WHERE Name = @NewName";
+            var commandExisting = new CommandDefinition(queryExisting, new { request.NewName }, cancellationToken: cancellationToken);
+            var exists = await _context.Connection.ExecuteScalarAsync<bool>(commandExisting);
+
+            if (exists)
             {
                 // Return conflict if a person with the new name already exists (Rule 1).
                 return new UpdatePersonResult()
@@ -48,9 +54,9 @@ namespace StargateAPI.Business.Commands
                 };
             }
 
-            person.Name = request.NewName;
-
-            await _context.SaveChangesAsync(cancellationToken);
+            var updateQuery = "UPDATE [Person] SET Name = @NewName WHERE Id = @Id";
+            var updateCommand = new CommandDefinition(updateQuery, new { request.NewName, person.Id }, cancellationToken: cancellationToken);
+            await _context.Connection.ExecuteAsync(updateCommand);
 
             return new UpdatePersonResult()
             {

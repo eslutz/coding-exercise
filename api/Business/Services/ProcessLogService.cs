@@ -1,3 +1,4 @@
+using Dapper;
 using StargateAPI.Business.Data;
 
 namespace StargateAPI.Business.Services
@@ -33,8 +34,10 @@ namespace StargateAPI.Business.Services
                 Timestamp = DateTime.UtcNow
             };
 
-            await _context.ProcessLogs.AddAsync(log, cancellationToken);
-            await _context.SaveChangesAsync(cancellationToken);
+            var query = @"INSERT INTO [ProcessLog] (ProcessName, Message, LogLevel, Timestamp)
+                          VALUES (@ProcessName, @Message, @LogLevel, @Timestamp)";
+            var command = new CommandDefinition(query, log, cancellationToken: cancellationToken);
+            await _context.Connection.ExecuteAsync(command);
         }
 
         // Logs an exception to the database.
@@ -50,8 +53,10 @@ namespace StargateAPI.Business.Services
                 ExceptionDetails = exception.ToString()  // Includes stack trace for debugging
             };
 
-            await _context.ProcessLogs.AddAsync(log, cancellationToken);
-            await _context.SaveChangesAsync(cancellationToken);
+            var query = @"INSERT INTO [ProcessLog] (ProcessName, Message, LogLevel, Timestamp, ExceptionDetails)
+                          VALUES (@ProcessName, @Message, @LogLevel, @Timestamp, @ExceptionDetails)";
+            var command = new CommandDefinition(query, log, cancellationToken: cancellationToken);
+            await _context.Connection.ExecuteAsync(command);
         }
     }
 }

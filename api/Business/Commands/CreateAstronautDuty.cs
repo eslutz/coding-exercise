@@ -1,4 +1,5 @@
-﻿using MediatR;
+﻿using Dapper;
+using MediatR;
 using MediatR.Pipeline;
 using Microsoft.EntityFrameworkCore;
 using StargateAPI.Business.Data;
@@ -29,17 +30,17 @@ namespace StargateAPI.Business.Commands
 
         public async Task Process(CreateAstronautDuty request, CancellationToken cancellationToken)
         {
-            // Switched to FirstOrDefaultAsync to support asynchronous execution and cancellation.
-            // This allows the thread to be released during the database call, improving scalability.
-            // MediatR awaits this task, so the pipeline behavior remains correct.
-            var person = await _context.People.AsNoTracking().FirstOrDefaultAsync(z => z.Name == request.Name, cancellationToken);
-            if (person is null) throw new BadHttpRequestException("Bad Request");
+            // Check if the person exists in the database using Dapper
+            var queryPerson = "SELECT 1 FROM [Person] WHERE Name = @Name";
+            var commandPerson = new CommandDefinition(queryPerson, new { request.Name }, cancellationToken: cancellationToken);
+            var personExists = await _context.Connection.ExecuteScalarAsync<bool>(commandPerson);
+            if (!personExists) throw new BadHttpRequestException("Bad Request");
 
-            // Switched to FirstOrDefaultAsync to support asynchronous execution and cancellation.
-            // This allows the thread to be released during the database call, improving scalability.
-            // MediatR awaits this task, so the pipeline behavior remains correct.
-            var verifyNoPreviousDuty = await _context.AstronautDuties.FirstOrDefaultAsync(z => z.DutyTitle == request.DutyTitle && z.DutyStartDate == request.DutyStartDate, cancellationToken);
-            if (verifyNoPreviousDuty is not null) throw new BadHttpRequestException("Bad Request");
+            // Check for duplicate duty entry to prevent data inconsistency
+            var queryDuty = "SELECT 1 FROM [AstronautDuty] WHERE DutyTitle = @DutyTitle AND DutyStartDate = @DutyStartDate";
+            var commandDuty = new CommandDefinition(queryDuty, new { request.DutyTitle, request.DutyStartDate }, cancellationToken: cancellationToken);
+            var dutyExists = await _context.Connection.ExecuteScalarAsync<bool>(commandDuty);
+            if (dutyExists) throw new BadHttpRequestException("Bad Request");
         }
     }
 
@@ -53,11 +54,11 @@ namespace StargateAPI.Business.Commands
         }
         public async Task<CreateAstronautDutyResult> Handle(CreateAstronautDuty request, CancellationToken cancellationToken)
         {
-            // Switched to Entity Framework Core to retrieve the person for safer data access and consistency.
-            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
-            var person = await _context.People.FirstOrDefaultAsync(p => p.Name == request.Name, cancellationToken: cancellationToken);
+            // Retrieve the person record to link the duty
+            var queryPerson = "SELECT * FROM [Person] WHERE Name = @Name";
+            var commandPerson = new CommandDefinition(queryPerson, new { request.Name }, cancellationToken: cancellationToken);
+            var person = await _context.Connection.QueryFirstOrDefaultAsync<Person>(commandPerson);
 
-            // Added null check to prevent crash if person is not found.
             if (person is null)
             {
                 return new CreateAstronautDutyResult()
@@ -68,12 +69,14 @@ namespace StargateAPI.Business.Commands
                 };
             }
 
-            // Switched to Entity Framework Core to retrieve the astronaut detail for safer data access and consistency.
-            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
-            var astronautDetail = await _context.AstronautDetails.FirstOrDefaultAsync(ad => ad.PersonId == person.Id, cancellationToken: cancellationToken);
+            // Check if an astronaut detail record already exists for this person
+            var queryDetail = "SELECT * FROM [AstronautDetail] WHERE PersonId = @PersonId";
+            var commandDetail = new CommandDefinition(queryDetail, new { PersonId = person.Id }, cancellationToken: cancellationToken);
+            var astronautDetail = await _context.Connection.QueryFirstOrDefaultAsync<AstronautDetail>(commandDetail);
 
             if (astronautDetail is null)
             {
+                // Create a new astronaut detail record if one doesn't exist
                 astronautDetail = new AstronautDetail();
                 astronautDetail.PersonId = person.Id;
                 astronautDetail.CurrentDutyTitle = request.DutyTitle;
@@ -85,49 +88,64 @@ namespace StargateAPI.Business.Commands
                     astronautDetail.CareerEndDate = request.DutyStartDate.AddDays(-1).Date;
                 }
 
-                await _context.AstronautDetails.AddAsync(astronautDetail, cancellationToken);
-
+                var insertDetail = @"INSERT INTO [AstronautDetail] (PersonId, CurrentDutyTitle, CurrentRank, CareerStartDate, CareerEndDate)
+                                     VALUES (@PersonId, @CurrentDutyTitle, @CurrentRank, @CareerStartDate, @CareerEndDate)";
+                var commandInsertDetail = new CommandDefinition(insertDetail, astronautDetail, cancellationToken: cancellationToken);
+                await _context.Connection.ExecuteAsync(commandInsertDetail);
             }
             else
             {
+                // Update existing astronaut detail with new duty information
                 astronautDetail.CurrentDutyTitle = request.DutyTitle;
                 astronautDetail.CurrentRank = request.Rank;
                 if (request.DutyTitle == "RETIRED")
                 {
                     astronautDetail.CareerEndDate = request.DutyStartDate.AddDays(-1).Date;
                 }
-                _context.AstronautDetails.Update(astronautDetail);
+
+                var updateDetail = @"UPDATE [AstronautDetail]
+                                     SET CurrentDutyTitle = @CurrentDutyTitle, CurrentRank = @CurrentRank, CareerEndDate = @CareerEndDate
+                                     WHERE Id = @Id";
+                var commandUpdateDetail = new CommandDefinition(updateDetail, astronautDetail, cancellationToken: cancellationToken);
+                await _context.Connection.ExecuteAsync(commandUpdateDetail);
             }
 
-            // Switched to Entity Framework Core to retrieve the most recent duty for safer data access and consistency.
-            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
-            var astronautDuty = await _context.AstronautDuties
-                .Where(d => d.PersonId == person.Id)
-                .OrderByDescending(d => d.DutyStartDate)
-                .FirstOrDefaultAsync(cancellationToken: cancellationToken);
+            // Find the most recent duty to close it out
+            var queryLastDuty = @"SELECT * FROM [AstronautDuty]
+                                  WHERE PersonId = @PersonId
+                                  ORDER BY DutyStartDate DESC LIMIT 1";
+            var commandLastDuty = new CommandDefinition(queryLastDuty, new { PersonId = person.Id }, cancellationToken: cancellationToken);
+            var astronautDuty = await _context.Connection.QueryFirstOrDefaultAsync<AstronautDuty>(commandLastDuty);
 
             if (astronautDuty is not null)
             {
+                // Set the end date of the previous duty to the day before the new duty starts
                 astronautDuty.DutyEndDate = request.DutyStartDate.AddDays(-1).Date;
-                _context.AstronautDuties.Update(astronautDuty);
+                var updateDuty = "UPDATE [AstronautDuty] SET DutyEndDate = @DutyEndDate WHERE Id = @Id";
+                var commandUpdateDuty = new CommandDefinition(updateDuty, new { astronautDuty.DutyEndDate, astronautDuty.Id }, cancellationToken: cancellationToken);
+                await _context.Connection.ExecuteAsync(commandUpdateDuty);
             }
 
-            var newAstronautDuty = new AstronautDuty()
+            // Insert the new duty record into the history
+            var queryInsertDuty = @"INSERT INTO [AstronautDuty] (PersonId, Rank, DutyTitle, DutyStartDate, DutyEndDate)
+                                    VALUES (@PersonId, @Rank, @DutyTitle, @DutyStartDate, @DutyEndDate);
+                                    SELECT last_insert_rowid()";
+            var commandInsertDuty = new CommandDefinition(queryInsertDuty, new
             {
                 PersonId = person.Id,
-                Rank = request.Rank,
-                DutyTitle = request.DutyTitle,
+                request.Rank,
+                request.DutyTitle,
                 DutyStartDate = request.DutyStartDate.Date,
-                DutyEndDate = null
-            };
+                DutyEndDate = (DateTime?)null
+            }, cancellationToken: cancellationToken);
 
-            await _context.AstronautDuties.AddAsync(newAstronautDuty, cancellationToken);
-
-            await _context.SaveChangesAsync(cancellationToken);
+            var dutyId = await _context.Connection.ExecuteScalarAsync<int>(commandInsertDuty);
 
             return new CreateAstronautDutyResult()
             {
-                Id = newAstronautDuty.Id
+                Id = dutyId,
+                Success = true,
+                ResponseCode = (int)HttpStatusCode.OK
             };
         }
     }
