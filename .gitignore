@@ -678,3 +678,17 @@ $RECYCLE.BIN/
 # Additional files built by Visual Studio
 
 # End of https://www.toptal.com/developers/gitignore/api/macos,windows,visualstudiocode,visualstudio,csharp,angular
+
+# Merged from ui/.gitignore
+/out-tsc
+/bazel-out
+yarn-error.log
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+__screenshots__/
+connect.lock
+libpeerconnection.log

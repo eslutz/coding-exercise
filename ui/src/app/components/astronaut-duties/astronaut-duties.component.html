@@ -1,0 +1,142 @@
+<div class="astronaut-duties-container">
+  <div class="header">
+    <h1>Astronaut Career Tracking System</h1>
+    <p class="subtitle">View astronaut duty assignments and career history</p>
+  </div>
+
+  <div class="content-wrapper">
+    <!-- People Selection Panel -->
+    <div class="people-panel">
+      <div class="panel-header">
+        <h2>Select Astronaut</h2>
+        <button class="refresh-btn" (click)="loadPeople()" [disabled]="loadingPeople">
+          <span class="refresh-icon">↻</span>
+        </button>
+      </div>
+
+      @if (!loadingPeople && people.length > 0) {
+        <div class="people-list">
+          @for (person of people; track person.personId) {
+            <div 
+              class="person-card"
+              [class.selected]="selectedPerson?.personId === person.personId"
+              (click)="onPersonSelect(person)">
+              <div class="person-avatar">{{ person.name.charAt(0) }}</div>
+              <div class="person-info">
+                <div class="person-name">{{ person.name }}</div>
+                <div class="person-id">ID: {{ person.personId }}</div>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      @if (loadingPeople) {
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <p>Loading astronauts...</p>
+        </div>
+      }
+
+      @if (!loadingPeople && people.length === 0) {
+        <div class="empty-state">
+          <p>No astronauts found</p>
+        </div>
+      }
+    </div>
+
+    <!-- Duties Display Panel -->
+    <div class="duties-panel">
+      <div class="panel-header">
+        <h2>
+          @if (selectedPerson) {
+            <span>{{ selectedPerson.name }}'s Career</span>
+          } @else {
+            <span>Duty Assignments</span>
+          }
+        </h2>
+      </div>
+
+      <div class="duties-content">
+        <!-- Loading State -->
+        @if (loading) {
+          <div class="loading-state">
+            <div class="spinner large"></div>
+            <p>Loading astronaut duties...</p>
+            <div class="progress-bar">
+              <div class="progress-bar-fill"></div>
+            </div>
+          </div>
+        }
+
+        <!-- Error State -->
+        @if (error && !loading) {
+          <div class="error-state">
+            <p class="error-message">{{ error }}</p>
+          </div>
+        }
+
+        <!-- Empty State -->
+        @if (!selectedPerson && !loading && !error) {
+          <div class="empty-state large">
+            <h3>Select an astronaut</h3>
+            <p>Choose an astronaut from the list to view their duty assignments</p>
+          </div>
+        }
+
+        <!-- Duties Table -->
+        @if (astronautDuties.length > 0 && !loading) {
+          <div class="duties-table-container">
+            <table class="duties-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Duty Title</th>
+                  <th>Start Date</th>
+                  <th>End Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (duty of astronautDuties; track duty.id) {
+                  <tr 
+                    [class.current-duty]="isCurrentDuty(duty)"
+                    [class.retired-duty]="isRetired(duty)">
+                    <td class="rank-cell">
+                      <span class="rank-badge">{{ duty.rank }}</span>
+                    </td>
+                    <td class="title-cell">{{ duty.dutyTitle }}</td>
+                    <td class="date-cell">{{ formatDate(duty.dutyStartDate) }}</td>
+                    <td class="date-cell">{{ formatDate(duty.dutyEndDate) }}</td>
+                    <td class="status-cell">
+                      <span class="status-badge" [class]="getDutyStatusClass(duty)">
+                        {{ getDutyStatus(duty) }}
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            <div class="duties-summary">
+              <div class="summary-item">
+                <span class="summary-label">Total Assignments:</span>
+                <span class="summary-value">{{ astronautDuties.length }}</span>
+              </div>
+              <div class="summary-item">
+                <span class="summary-label">Active Duties:</span>
+                <span class="summary-value">{{ getActiveDutiesCount() }}</span>
+              </div>
+              <div class="summary-item">
+                <span class="summary-label">Status:</span>
+                <span class="summary-value" [class.retired-text]="hasRetiredDuty()">
+                  {{ hasRetiredDuty() ? 'Retired' : 'Active Service' }}
+                </span>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
