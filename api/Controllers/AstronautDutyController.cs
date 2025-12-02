@@ -17,14 +17,17 @@ namespace StargateAPI.Controllers
         }
 
         [HttpGet("{name}")]
-        public async Task<IActionResult> GetAstronautDutiesByName(string name)
+        public async Task<IActionResult> GetAstronautDutiesByName(string name, CancellationToken cancellationToken)
         {
+            // CancellationToken is passed to the mediator to support request cancellation.
+            // This allows server resources to be freed if the client disconnects.
             try
             {
-                var result = await _mediator.Send(new GetPersonByName()
+                // Corrected the query type from GetPersonByName to GetAstronautDutiesByName to match the endpoint's purpose.
+                var result = await _mediator.Send(new GetAstronautDutiesByName()
                 {
                     Name = name
-                });
+                }, cancellationToken);
 
                 return this.GetResponse(result);
             }
@@ -36,14 +39,16 @@ namespace StargateAPI.Controllers
                     Success = false,
                     ResponseCode = (int)HttpStatusCode.InternalServerError
                 });
-            }            
+            }
         }
 
         [HttpPost("")]
-        public async Task<IActionResult> CreateAstronautDuty([FromBody] CreateAstronautDuty request)
+        public async Task<IActionResult> CreateAstronautDuty([FromBody] CreateAstronautDuty request, CancellationToken cancellationToken)
         {
-                var result = await _mediator.Send(request);
-                return this.GetResponse(result);           
+            // CancellationToken is passed to the mediator to support request cancellation.
+            // This allows server resources to be freed if the client disconnects.
+            var result = await _mediator.Send(request, cancellationToken);
+            return this.GetResponse(result);
         }
     }
 }

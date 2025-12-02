@@ -1,5 +1,4 @@
-﻿using Dapper;
-using MediatR;
+﻿using MediatR;
 using MediatR.Pipeline;
 using Microsoft.EntityFrameworkCore;
 using StargateAPI.Business.Data;
@@ -28,17 +27,19 @@ namespace StargateAPI.Business.Commands
             _context = context;
         }
 
-        public Task Process(CreateAstronautDuty request, CancellationToken cancellationToken)
+        public async Task Process(CreateAstronautDuty request, CancellationToken cancellationToken)
         {
-            var person = _context.People.AsNoTracking().FirstOrDefault(z => z.Name == request.Name);
-
+            // Switched to FirstOrDefaultAsync to support asynchronous execution and cancellation.
+            // This allows the thread to be released during the database call, improving scalability.
+            // MediatR awaits this task, so the pipeline behavior remains correct.
+            var person = await _context.People.AsNoTracking().FirstOrDefaultAsync(z => z.Name == request.Name, cancellationToken);
             if (person is null) throw new BadHttpRequestException("Bad Request");
 
-            var verifyNoPreviousDuty = _context.AstronautDuties.FirstOrDefault(z => z.DutyTitle == request.DutyTitle && z.DutyStartDate == request.DutyStartDate);
-
+            // Switched to FirstOrDefaultAsync to support asynchronous execution and cancellation.
+            // This allows the thread to be released during the database call, improving scalability.
+            // MediatR awaits this task, so the pipeline behavior remains correct.
+            var verifyNoPreviousDuty = await _context.AstronautDuties.FirstOrDefaultAsync(z => z.DutyTitle == request.DutyTitle && z.DutyStartDate == request.DutyStartDate, cancellationToken);
             if (verifyNoPreviousDuty is not null) throw new BadHttpRequestException("Bad Request");
-
-            return Task.CompletedTask;
         }
     }
 
@@ -52,16 +53,26 @@ namespace StargateAPI.Business.Commands
         }
         public async Task<CreateAstronautDutyResult> Handle(CreateAstronautDuty request, CancellationToken cancellationToken)
         {
+            // Switched to Entity Framework Core to retrieve the person for safer data access and consistency.
+            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
+            var person = await _context.People.FirstOrDefaultAsync(p => p.Name == request.Name, cancellationToken: cancellationToken);
 
-            var query = $"SELECT * FROM [Person] WHERE \'{request.Name}\' = Name";
+            // Added null check to prevent crash if person is not found.
+            if (person is null)
+            {
+                return new CreateAstronautDutyResult()
+                {
+                    Message = "Person not found",
+                    Success = false,
+                    ResponseCode = (int)HttpStatusCode.NotFound
+                };
+            }
 
-            var person = await _context.Connection.QueryFirstOrDefaultAsync<Person>(query);
+            // Switched to Entity Framework Core to retrieve the astronaut detail for safer data access and consistency.
+            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
+            var astronautDetail = await _context.AstronautDetails.FirstOrDefaultAsync(ad => ad.PersonId == person.Id, cancellationToken: cancellationToken);
 
-            query = $"SELECT * FROM [AstronautDetail] WHERE {person.Id} = PersonId";
-
-            var astronautDetail = await _context.Connection.QueryFirstOrDefaultAsync<AstronautDetail>(query);
-
-            if (astronautDetail == null)
+            if (astronautDetail is null)
             {
                 astronautDetail = new AstronautDetail();
                 astronautDetail.PersonId = person.Id;
@@ -70,10 +81,11 @@ namespace StargateAPI.Business.Commands
                 astronautDetail.CareerStartDate = request.DutyStartDate.Date;
                 if (request.DutyTitle == "RETIRED")
                 {
-                    astronautDetail.CareerEndDate = request.DutyStartDate.Date;
+                    // Set the career end date to the day before the retirement duty starts (Rule 7).
+                    astronautDetail.CareerEndDate = request.DutyStartDate.AddDays(-1).Date;
                 }
 
-                await _context.AstronautDetails.AddAsync(astronautDetail);
+                await _context.AstronautDetails.AddAsync(astronautDetail, cancellationToken);
 
             }
             else
@@ -87,11 +99,14 @@ namespace StargateAPI.Business.Commands
                 _context.AstronautDetails.Update(astronautDetail);
             }
 
-            query = $"SELECT * FROM [AstronautDuty] WHERE {person.Id} = PersonId Order By DutyStartDate Desc";
+            // Switched to Entity Framework Core to retrieve the most recent duty for safer data access and consistency.
+            // This is safer as it avoids raw SQL strings and potential injection vulnerabilities.
+            var astronautDuty = await _context.AstronautDuties
+                .Where(d => d.PersonId == person.Id)
+                .OrderByDescending(d => d.DutyStartDate)
+                .FirstOrDefaultAsync(cancellationToken: cancellationToken);
 
-            var astronautDuty = await _context.Connection.QueryFirstOrDefaultAsync<AstronautDuty>(query);
-
-            if (astronautDuty != null)
+            if (astronautDuty is not null)
             {
                 astronautDuty.DutyEndDate = request.DutyStartDate.AddDays(-1).Date;
                 _context.AstronautDuties.Update(astronautDuty);
@@ -106,9 +121,9 @@ namespace StargateAPI.Business.Commands
                 DutyEndDate = null
             };
 
-            await _context.AstronautDuties.AddAsync(newAstronautDuty);
+            await _context.AstronautDuties.AddAsync(newAstronautDuty, cancellationToken);
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             return new CreateAstronautDutyResult()
             {

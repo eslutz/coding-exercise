@@ -7,3 +7,7 @@ Be prepared to discuss the exercise, the expected results and how you came by th
 
 1. Follow the instructions in the following folders.
 1. Share the completed exercise back with the person who shared this link with you. (how, is up to you)
+
+## Exercises
+
+- [EXERCISE_1.md](EXERCISE_1.md) - Astronaut Career Tracking System (ACTS) API requirements and implementation tasks
