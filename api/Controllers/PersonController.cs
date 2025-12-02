@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using StargateAPI.Business.Commands;
 using StargateAPI.Business.Queries;
+using StargateAPI.Business.Services;
 using System.Net;
 
 namespace StargateAPI.Controllers
@@ -11,9 +12,13 @@ namespace StargateAPI.Controllers
     public class PersonController : ControllerBase
     {
         private readonly IMediator _mediator;
-        public PersonController(IMediator mediator)
+        // Inject process logging service to log API operations and errors.
+        private readonly IProcessLogService _logService;
+
+        public PersonController(IMediator mediator, IProcessLogService logService)
         {
             _mediator = mediator;
+            _logService = logService;
         }
 
         [HttpGet("")]
@@ -28,10 +33,16 @@ namespace StargateAPI.Controllers
 
                 }, cancellationToken);
 
+                // Log successful operation with count of people retrieved for monitoring purposes.
+                await _logService.LogSuccessAsync("GetPeople", $"Retrieved {result.People?.Count ?? 0} people", cancellationToken);
+
                 return this.GetResponse(result);
             }
             catch (Exception ex)
             {
+                // Log exception details including stack trace for debugging and monitoring.
+                await _logService.LogExceptionAsync("GetPeople", ex, cancellationToken);
+
                 return this.GetResponse(new BaseResponse()
                 {
                     Message = ex.Message,
@@ -51,10 +62,16 @@ namespace StargateAPI.Controllers
                     Name = name
                 }, cancellationToken);
 
+                // Log successful operation with the person name retrieved for monitoring purposes.
+                await _logService.LogSuccessAsync("GetPersonByName", $"Retrieved person: {name}", cancellationToken);
+
                 return this.GetResponse(result);
             }
             catch (Exception ex)
             {
+                // Log exception details including stack trace for debugging and monitoring.
+                await _logService.LogExceptionAsync("GetPersonByName", ex, cancellationToken);
+
                 return this.GetResponse(new BaseResponse()
                 {
                     Message = ex.Message,
@@ -74,10 +91,16 @@ namespace StargateAPI.Controllers
                     Name = name
                 }, cancellationToken);
 
+                // Log successful operation with the person name and generated ID for monitoring purposes.
+                await _logService.LogSuccessAsync("CreatePerson", $"Created person: {name} with ID: {result.Id}", cancellationToken);
+
                 return this.GetResponse(result);
             }
             catch (Exception ex)
             {
+                // Log exception details including stack trace for debugging and monitoring.
+                await _logService.LogExceptionAsync("CreatePerson", ex, cancellationToken);
+
                 return this.GetResponse(new BaseResponse()
                 {
                     Message = ex.Message,
@@ -100,10 +123,16 @@ namespace StargateAPI.Controllers
                     NewName = newName
                 }, cancellationToken);
 
+                // Log successful operation with old and new person names for monitoring purposes.
+                await _logService.LogSuccessAsync("UpdatePerson", $"Updated person from {name} to {newName}", cancellationToken);
+
                 return this.GetResponse(result);
             }
             catch (Exception ex)
             {
+                // Log exception details including stack trace for debugging and monitoring.
+                await _logService.LogExceptionAsync("UpdatePerson", ex, cancellationToken);
+
                 return this.GetResponse(new BaseResponse()
                 {
                     Message = ex.Message,

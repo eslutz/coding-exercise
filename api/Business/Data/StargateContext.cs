@@ -10,6 +10,9 @@ namespace StargateAPI.Business.Data
         public DbSet<AstronautDetail> AstronautDetails { get; set; }
         public DbSet<AstronautDuty> AstronautDuties { get; set; }
 
+        // DbSet for ProcessLog entity, used to store API operation logs and exceptions.
+        public DbSet<ProcessLog> ProcessLogs { get; set; }
+
         public StargateContext(DbContextOptions<StargateContext> options)
         : base(options)
         {
